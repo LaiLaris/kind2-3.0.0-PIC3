@@ -1,0 +1,690 @@
+% This is samplepaper.tex, a sample chapter demonstrating the
+% LLNCS macro package for Springer Computer Science proceedings;
+% Version 2.21 of 2022/01/12
+%
+\documentclass[runningheads]{llncs}
+%
+\usepackage[T1]{fontenc}
+% T1 fonts will be used to generate the final print and online PDFs,
+% so please use T1 fonts in your manuscript whenever possible.
+% Other font encondings may result in incorrect characters.
+%
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{amssymb}
+\usepackage{caption}
+\usepackage{tikz}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usetikzlibrary{arrows.meta, positioning, fit}
+\usepackage{url}
+\usepackage{makecell}
+\usepackage[most]{tcolorbox}
+\tcbuselibrary{listings,breakable}
+\usepackage{xcolor}
+
+\definecolor{vscodeBlue}{HTML}{0000FF}
+\definecolor{vscodePurple}{HTML}{AF00DB}
+\definecolor{vscodeGreen}{HTML}{008000}
+\definecolor{vscodeText}{HTML}{111111}
+\definecolor{vscodeFrame}{HTML}{E5E5E5}
+\definecolor{vscodeBg}{HTML}{FFFFFF}
+
+\lstdefinelanguage{Lustre}{
+  sensitive=true,
+  morekeywords=[1]{node,returns,var,let,tel},
+  morekeywords=[2]{bool,int,false,true},
+  morekeywords=[3]{pre,restart,every,if,then,else},
+  morecomment=[l]{--},
+}
+
+\lstdefinestyle{vscode-lustre}{
+  language=Lustre,
+  basicstyle=\ttfamily\scriptsize\color{vscodeText},
+  keywordstyle=[1]\color{vscodeBlue},
+  keywordstyle=[2]\color{vscodeBlue},
+  keywordstyle=[3]\color{vscodePurple},
+  commentstyle=\color{vscodeGreen},
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  breaklines=true,
+  breakatwhitespace=true,
+  tabsize=2,
+  aboveskip=0pt,
+  belowskip=0pt,
+  lineskip=-1pt,
+}
+
+
+% Used for displaying a sample figure. If possible, figure files should
+% be included in EPS format.
+%
+% If you use the hyperref package, please uncomment the following two lines
+% to display URLs in blue roman font according to Springer's eBook style:
+%\usepackage{color}
+%\renewcommand\UrlFont{\color{blue}\rmfamily}
+%\urlstyle{rm}
+%
+\begin{document}
+%
+\title{P-IC3: Racing Three Literal Orders for Faster IC3 Generalization}
+%
+%\titlerunning{Abbreviated paper title}
+% If the paper title is too long for the running head, you can set
+% an abbreviated paper title here
+%
+\author{First Author\inst{1}\orcidID{0000-1111-2222-3333} \and
+Second Author\inst{2,3}\orcidID{1111-2222-3333-4444} \and
+Third Author\inst{3}\orcidID{2222--3333-4444-5555}}
+%
+\authorrunning{F. Author et al.}
+% First names are abbreviated in the running head.
+% If there are more than two authors, 'et al.' is used.
+%
+\institute{Princeton University, Princeton NJ 08544, USA \and
+Springer Heidelberg, Tiergartenstr. 17, 69121 Heidelberg, Germany
+\email{lncs@springer.com}\\
+\url{http://www.springer.com/gp/computer-science/lncs} \and
+ABC Institute, Rupert-Karls-University Heidelberg, Heidelberg, Germany\\
+\email{\{abc,lncs\}@uni-heidelberg.de}}
+%
+\maketitle              % typeset the header of the contribution
+%
+\begin{abstract}
+Literal deletion is a small but consequential step in IC3/PDR: changing the
+order in which literals are tested can change the generalized clauses and,
+consequently, the entire verification trajectory. This paper asks whether this
+otherwise incidental implementation choice can be exploited by a small
+parallel portfolio. We present P-IC3, which launches three independent IC3
+analysis workers that differ only in the deletion order used during inductive
+generalization: Kind2's native order, lexicographic ascending order, and
+lexicographic descending order. The first worker to prove safety or produce a
+counterexample determines the result, and the other two workers are stopped. Thus,
+P-IC3 adds no new proof rule or communication protocol; it is deliberately a
+minimal first-to-finish portfolio over three deterministic orders. We implement
+P-IC3 in Kind2 and evaluate it on 1,719 Lustre programs. The three orders finish
+first on 333, 434, and 532 instances, respectively, showing that none dominates
+the benchmark suite. On the 1,263 instances solved by both configurations,
+P-IC3 reduces cumulative wall-clock time from 9,743.57 to 5,300.42 seconds
+(1.84$\times$). Under a 300-second limit it solves 1,299 instances, 33 more than
+the single-lane Kind2-IC3 baseline. P-IC3 uses up to three cores and therefore
+targets reduced response time rather than reduced aggregate computation. The
+results show that a three-order race is a simple and effective way to make IC3
+less exposed to an unlucky deletion order.
+
+\keywords{IC3/PDR \and Inductive generalization \and Parallel portfolio verification \and Lustre model checking}
+\end{abstract}
+%
+%
+%
+
+\section{Introduction}
+\label{Sec:Introduction}
+
+IC3/PDR~\cite{bradley2011sat,een2011efficient} has become one of the
+standard engines for safety model checking. Its strength comes from combining
+incremental reachability reasoning with inductive generalization: when the
+current frame admits a counterexample to induction (CTI), IC3 blocks the CTI by
+deriving a relatively inductive clause and adds the learned clause to the frame
+sequence. This process allows the verifier to strengthen the property
+incrementally until it either reaches an inductive invariant or produces a
+concrete counterexample. The technique was first developed for hardware
+verification and has since been adapted to software and synchronous-language
+model checking~\cite{2012Software,2015IC3}.
+
+A key practical step in IC3 is the minimization of a blocking clause during
+inductive generalization. Starting from a clause that excludes a CTI, the
+generalization procedure attempts to remove literals one by one while checking
+that the remaining clause is still safe with respect to the initial states and
+relatively inductive with respect to the previous frame. Although this
+literal-deletion procedure is simple and effective, it is inherently
+order-sensitive. Dropping one literal changes the context in which later
+literals are tested, so different deletion orders can lead to different local
+minima, different learned invariants, and different verification
+times.
+
+This order sensitivity has practical effects. As shown by the
+motivating Lustre example in Section~\ref{sec:motivation}, two opposite literal
+orders can prove the same property while producing very different proof
+trajectories. In the example, a forward deletion order learns compact clauses
+that capture the synchronization relation between two counters, whereas a
+backward order learns a larger set of localized arithmetic clauses. The latter
+requires more refinement rounds, more solver calls, and a longer runtime. Such
+behavior suggests that a single IC3 execution explores only one deletion
+trajectory, and some trajectories may be less effective than others.
+
+This paper investigates a deliberately simple response to that sensitivity.
+P-IC3 launches exactly three independent IC3 analysis workers: one keeps
+Kind2's native deletion order, one sorts literals lexicographically in ascending
+order, and one sorts them in descending order. Whichever worker first proves
+safety or finds a counterexample determines the result; the other two workers
+are terminated. There is no
+clause sharing, scheduling heuristic, or new generalization rule. The hypothesis
+is narrower: if cheap deterministic orders induce complementary proof
+trajectories, a first-to-finish race can avoid some unfavorable choices and
+reduce verification latency on a multicore machine.
+
+We implement P-IC3 on top of the Lustre model checker Kind2 (v2.3.0) and
+evaluate it on 1,719 benchmarks from the Kind2 benchmark suite. The results
+show that the three ordering lanes are complementary: among the first-finished
+runs, the Base, Fwd, and Bwd lanes win on 333, 434, and 532 instances,
+respectively. On the 1,263 instances solved by both Kind2-IC3 and P-IC3, P-IC3
+reduces cumulative verification time from 9,743.57s to 5,300.42s, corresponding
+to a 1.84$\times$ speedup. Within a 300-second timeout, P-IC3 solves 1,299
+instances, 33 more than Kind2-IC3.
+
+In summary, this paper makes the following contributions:
+\begin{itemize}
+    \item We give a concrete account of how literal-deletion order changes
+    locally minimized clauses and can propagate to substantially different IC3
+    proof trajectories.
+
+    \item We design and implement a minimal three-lane portfolio comprising
+    the native, ascending, and descending deletion orders, with a
+    first-to-finish termination policy.
+
+    \item We evaluate the design on 1,719 Lustre benchmarks and quantify both
+    its wall-clock benefit and the complementarity of its three constituent
+    orders, while making its additional core usage explicit.
+\end{itemize}
+
+The rest of this paper is organized as follows. Section~\ref{sec:Background}
+reviews IC3 and inductive generalization. Section~\ref{sec:motivation}
+illustrates the impact of literal order on a concrete benchmark.
+Section~\ref{subsec:pic3_design} presents the P-IC3 framework and algorithm.
+Section~\ref{sec:evaluation} reports the experimental evaluation.
+
+
+\section{Background}
+\label{sec:Background}
+
+Let $\mathcal{V}$ be a finite set of Boolean state variables. A state $x$ is a valuation over $\mathcal{V}$, and $x'$ denotes the corresponding next-state valuation over $\mathcal{V}'$. A literal is a variable or its negation, a clause is a disjunction of literals, a cube is a conjunction of literals, and a CNF formula is a conjunction of clauses.
+
+A safety verification instance is defined as $\mathcal{S}=\langle \mathcal{I},\mathcal{T},P\rangle$, where $\mathcal{I}$ describes the initial states, $\mathcal{T}$ describes the transition relation, and $P$ is the safety property. The property is violated if there exists a bounded trajectory reaching a bad state:
+\begin{equation}
+    \mathcal{I}(x_0) \wedge \neg P(x_k) \wedge
+    \bigwedge_{j=0}^{k-1} \mathcal{T}(x_j,x_{j+1}).
+\end{equation}
+
+Proving safety amounts to finding an inductive invariant $Inv$ such that $\mathcal{I} \Rightarrow Inv$, $Inv \wedge \mathcal{T} \Rightarrow Inv'$, and $Inv \Rightarrow P$. Since $P$ is often not inductive by itself, verification algorithms search for a strengthening formula $F$ and define $Inv := P \wedge F$. If such an $F$ is found, the system is proved safe.
+
+
+\subsection{Overview of IC3}
+\label{subsec:ic3_overview}
+
+The core intuition of IC3 is to incrementally strengthen a non-inductive safety property $P$ by eliminating Counterexamples to Induction (CTIs). A CTI represents a state that transitions into a property violation. To block a CTI, IC3 attempts to generalize it into a relatively inductive clause, thereby ruling out a cluster of similar states simultaneously. If successful, this clause strengthens $P$; otherwise, the CTI is marked as unreachable. This iterative refinement continues until the strengthened property becomes inductive or a concrete counterexample trace is uncovered.
+
+IC3 automates this discovery of the required strengthening by maintaining a sequence of frames $\langle F_0,\ldots,F_k\rangle$, rather than guessing a monolithic invariant. Each frame is a CNF formula over-approximating the states reachable within at most $i$ transitions. The sequence is initialized with $F_0 = \mathcal{I}$, $k = 1$, and $F_k = P$ (Line 5). Assuming $\mathcal{I} \Rightarrow P$, IC3 maintains the following frame obligations for $0 \leq i < k$:
+\[
+    F_i \Rightarrow P, \qquad
+    F_i \Rightarrow F_{i+1}, \qquad
+    F_i \wedge \mathcal{T} \Rightarrow F_{i+1}'.
+\]
+
+\begin{algorithm}[!t]
+\caption{Original IC3 Algorithm} \label{alg:ic3-simple}
+\small
+\begin{algorithmic}[1]
+    \Procedure{IC3}{$I, T, P$}
+        \If{$I \land \lnot P$ is SAT \textbf{or} $I \land T \land \lnot P'$ is SAT}
+            \Return False
+        \EndIf
+        \State $F_0 \gets I,\ k \gets 1,\ F_k \gets P$ \Comment{Initialize frames}
+        \While{\textbf{true}} \Comment{Main iterative refinement loop}
+            \If{\Call{PropagateClauses}{k}} \Return True \EndIf \Comment{Check for fixpoint convergence}
+            \State $k \gets k + 1,\ F_k \gets P$
+            \While{$F_k \land T \land \lnot P'$ is SAT} \Comment{One-step violation check}
+                \State $s \gets \text{get\_bad\_state}(F_k, P)$
+                \If{not \Call{Strengthen}{$s, k$}} \Return False \EndIf
+            \EndWhile
+        \EndWhile
+    \EndProcedure
+
+    \Statex
+    \Procedure{Strengthen}{$s, i$}
+        \If{$i = 0$} \Return False \EndIf \Comment{Property violated if CTI reaches initial state}
+        \While{$F_{i-1} \land T \land s'$ is SAT} \Comment{$s'$ is the next-state copy of cube $s$}
+            \State $t \gets \text{get\_predecessor}(i-1, s)$
+            \If{not \Call{Strengthen}{$t, i-1$}} \Return False \EndIf \Comment{Recursive blocking}
+        \EndWhile
+        \State $g \gets \text{ind\_generalize}(\lnot s, i)$ \Comment{Inductive generalization}
+        \State \text{add } $g$ \text{ to } $F_1, \ldots, F_i$
+        \State \Return True
+    \EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+
+Consequently, each frame excludes bad states, the frames become monotonically weaker as the bound increases, and every one-step successor of an $F_i$-state is contained in the next frame. Driven by this mechanism, IC3 iteratively refines the sequence until it either extracts a concrete counterexample or reaches a fixpoint where two adjacent frames converge ($F_i = F_{i+1}$), yielding an inductive invariant that proves safety. This refinement loop is primarily powered by two main procedures: \emph{PropagateClauses} and \emph{Strengthen}, orchestrated within the main iterative loop (Lines 6--13).
+
+The former, \emph{PropagateClauses}, pushes a clause $c \in F_i$ forward to $F_{i+1}$ if it remains relatively inductive, i.e., $\mathrm{SAT?}(F_i \wedge \mathcal{T} \wedge \neg c')$ is unsatisfiable, which verifies that any successor state reachable in one step from any state allowed by $F_i$ still satisfies $c$. As shown in Line 7, if this propagation stage discovers that two contiguous frames are syntactically or semantically identical ($F_i = F_{i+1}$), a fixpoint is reached, and the algorithm terminates returning True. 
+
+The latter, \emph{Strengthen}, implements the recursive blocking of CTIs described above (Lines 16--25). Triggered by a one-step violation query $\mathrm{SAT?}(F_i \wedge \mathcal{T} \wedge \neg P')$ in the main loop (Line 9), the solver extracts a critical bad state $s$ via $\text{get\_bad\_state}(F_k, P)$ (Line 10) and processes proof obligations $\langle s, i \rangle$ by invoking the recursive procedure (Line 11). If $s$ has a predecessor $t$ in the previous frame—checked via the SMT query $F_{i-1} \land T \land s'$ (Line 18), where $s'$ is the next-state copy of $s$—the predecessor state is retrieved via $\text{get\_predecessor}(i-1, s)$ (Line 19), and the obligation $\langle t, i-1 \rangle$ is recursively resolved deeper in the inductive trace (Line 20). Otherwise, if the query is unsatisfiable, $s$ is proven unreachable from $F_{i-1}$, prompting the system to derive a blocking clause $c$ (with $\neg s \Rightarrow c$) that is inductive relative to $F_{i-1}$ and add it to frames $F_1, \dots, F_i$ (Line 23). 
+
+Before being added, $c$ undergoes \emph{inductive generalization} to minimize its size via $\text{ind\_generalize}(\lnot s, i)$ (Line 22). By dropping literals from the clause one by one, IC3 expands the blocked state space from a single CTI to a cluster of states. Because this minimization proceeds literal-by-literal, the sequence in which literals are evaluated can affect which sub-clauses are retained in the frames and, in turn, the convergence speed of the algorithm.
+
+\section{Motivation Example}
+\label{sec:motivation}
+
+The inductive generalization (\textsc{IndGen}) process accelerates the convergence of IC3 by reducing a blocking clause $\neg s$ to a smaller inductive clause. Given a CTI cube $s$ at frame $i$, \textsc{IndGen} aims to find a subclause $c \subseteq \neg s$ that blocks a broader region of the state space while satisfying the following two validation constraints:
+
+\begin{align}
+\mathcal{I} \wedge \neg c &\text{ is UNSAT} \qquad &&(\text{Initial Condition}) \label{eq:initial} \\
+F_{i-1} \wedge \mathcal{T} \wedge \neg c' &\text{ is UNSAT} \qquad &&(\text{Relative Inductiveness}) \label{eq:inductive}
+\end{align}
+Constraint~\eqref{eq:initial} ensures that every initial state satisfies $c$, so the generalized blocking clause does not remove any valid initial state. Constraint~\eqref{eq:inductive} guarantees that $c$ remains relatively inductive with respect to the preceding frame $F_{i-1}$.
+
+To find such a subclause $c$, the standard IC3 algorithm iteratively attempts to drop each literal from $\neg s$, invoking an SMT solver to check if the remaining literals still satisfy both conditions. Although the objective is to minimize the blocking clause, the result of this literal-by-literal deletion is highly sensitive to the evaluation order. Because a single CTI can yield multiple, logically distinct locally minimized clauses, dropping one literal alters the subsequent context for all remaining checks, thereby steering the algorithm toward different local optima. Consequently, the deletion sequence directly dictates not only the size but also the exact shape and state-blocking capability of the retained subclause.
+
+To illustrate how the deletion order can affect the learned lemmas, consider the concrete system implemented in Lustre syntax, as shown in Figure~\ref{fig:reset_counter_order}. This system configures a 2-bit Gray counter (\texttt{greycounter}) alongside an integer counter (\texttt{intcounter}) that resets at a boundary of 3. The property to verify (\texttt{OK}) asserts the synchronization equivalence between the outputs of these two structurally disparate counters.
+
+\begin{figure*}[htbp]
+\centering
+\begin{minipage}[t]{0.60\textwidth}
+\vspace{0pt}
+\centering
+\begin{tcblisting}{
+    listing only,
+    listing engine=listings,
+    listing options={style=vscode-lustre,basicstyle=\scriptsize\ttfamily},
+    width=\linewidth,
+    colback=white,
+    colframe=black,
+    boxrule=0.4pt,
+    sharp corners,
+    boxsep=0pt,
+    left=3pt,
+    right=3pt,
+    top=3pt,
+    bottom=3pt,
+    arc=0pt,
+    outer arc=0pt,
+    enhanced=false,
+    before skip=0pt,
+    after skip=2pt,
+  }
+node greycounter () returns (out: bool);
+var a, b: bool; 
+let
+  a = false -> not pre b;
+  b = false -> pre a;
+  out = a and b;
+tel
+
+node intcounter (const max: int) returns (out: bool);
+var t: int; 
+let
+  t = 0 -> if pre t = max then 0 else pre t + 1;
+  out = t = 2;
+tel
+
+node top (reset: bool) returns (OK, OK2: bool);
+var b, d: bool;
+let
+  b = (restart greycounter every reset)();
+  d = (restart intcounter every reset)(3);
+  OK = b = d;
+  OK2 = not d;
+  --%PROPERTY OK;
+tel
+\end{tcblisting}
+\textbf{(a)} Source code of reset\_counters.lus
+\end{minipage}%
+\hfill%
+\begin{minipage}[t]{0.36\textwidth}
+\vspace{0pt}
+\centering
+\footnotesize
+\textbf{(b)} Verification statistics
+
+\vspace{3pt}
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{1.05}
+\begin{tabular}{lcc}
+\toprule
+\textbf{} & \textbf{Fwd} & \textbf{Bwd}\\
+\midrule
+Rounds $k$ & 5 & 6 \\
+Solver & 1034 & 2461 \\
+Runtime(s) & 0.449 & 1.249 \\
+\bottomrule
+\end{tabular}
+
+\vspace{8pt}
+\textbf{(c)} Invariant clause statistics
+
+\vspace{3pt}
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{lcc}
+\toprule
+\textbf{} & \textbf{Fwd} & \textbf{Bwd}\\
+\midrule
+Total & 14 & 29 \\
+Distinct & 8 & 17 \\
+Exclusive  & 2 & 11 \\
+\begin{tabular}[c]{@{}l@{}}Shared\\distinct\end{tabular} & \multicolumn{2}{c}{6} \\
+\bottomrule
+\end{tabular}
+\renewcommand{\arraystretch}{1.0}
+\end{minipage}
+
+\caption{Lustre source code and results under different deletion orders.}
+\label{fig:reset_counter_order}
+\end{figure*}
+
+We evaluated the verification of \texttt{reset\_counters.lus} using two opposing literal deletion sequences: a forward lexicographical order (\textbf{Fwd}) and a backward lexicographical order (\textbf{Bwd}), while keeping all other algorithmic parameters identical. Because this benchmark is safe, both ordering strategies eventually converge to an inductive invariant that successfully proves the property. However, their verification trajectories and the resulting invariant profiles differ noticeably. 
+
+Specifically, as shown in Fig.~\ref{fig:reset_counter_order}(b), the backward order requires more refinement rounds, triggers more SMT solver queries, and incurs a longer runtime. This performance gap is closely tied to the subclause structures; Fig.~\ref{fig:reset_counter_order}(c) shows that the backward order learns more clauses, yields more distinct lemmas, and retains more order-exclusive clauses. Conversely, the forward order produces a compact inductive invariant and completes the verification faster. 
+
+A deeper semantic analysis of the exclusive invariants generated by each execution uncovers the root causes behind this performance gap:
+
+Under the Forward Order, the solver discovers two compact clauses: $a \vee (t = 0) \vee (t = 3)$ and $a \vee b \vee (t = 0)$. Both clauses relate the Boolean counter phase variables to the integer counter value: the former connects the internal state of the Gray counter to the reset boundary of the integer counter, whereas the latter captures phase synchronization between them. Because these lemmas generalize well for this example, IC3 clears the proof obligations and establishes safety with a total of 14 clauses.
+
+Conversely, the Backward Order leads to a more fragmented set of local clauses. Instead of capturing the cross-counter synchronization as directly, it yields 11 exclusive arithmetic clauses such as $\neg a \vee (t \neq 0)$, alongside multiple bounds-checking invariants over $t$. These clauses restrict localized counter values rather than generalizing the protocol state as compactly. Consequently, the algorithm accumulates 29 clauses to clear the remaining CTIs, increasing the verification cost.
+
+This example does not establish that one order is universally better: the same
+forward order can be unfavorable on another instance. It instead exposes a
+portfolio opportunity. A conventional run commits to one sequential deletion
+trajectory, while two inexpensive deterministic permutations may lead to
+different locally minimized clauses. P-IC3 races these three concrete choices
+and uses the earliest conclusive run. The method does not search the factorial
+space of all orders; it tests whether a very small, fixed portfolio is already
+useful in practice.
+
+\section{The P-IC3 Framework and Algorithm}
+\label{subsec:pic3_design}
+
+\begin{figure*}[htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    font=\normalsize,
+    node distance=7mm and 9mm,
+    box/.style={draw, rounded corners=2pt, align=center, minimum height=9mm},
+    input/.style={box, fill=blue!10, draw=blue!50, minimum width=30mm},
+    stage/.style={box, fill=white, draw=gray!70!black, minimum width=27mm},
+    engine/.style={box, fill=green!10, draw=green!45!black, minimum width=35mm, minimum height=8mm, font=\normalsize},
+    arbiter/.style={box, fill=gray!15, draw=gray!70!black, minimum width=28mm, minimum height=30mm},
+    result/.style={box, fill=orange!12, draw=orange!70!black, minimum width=34mm},
+    arrow/.style={-{Latex[length=2.2mm]}, thick},
+    kill/.style={-{Latex[length=2mm]}, dashed, red!70!black, thick},
+    lane/.style={draw, dashed, rounded corners=3pt, inner sep=5pt}
+]
+
+% Phase 1
+\node[input] (model) {
+    Lustre Model\\
+    {\small Safety property $P$}
+};
+
+% Phase 2: lanes
+\node[stage, right=13mm of model, yshift=12mm] (base_sort) {
+    \textbf{Base}\\[-1mm]
+    {\small original order}
+};
+\node[stage, right=13mm of model] (fwd_sort) {
+    \textbf{Fwd}\\[-1mm]
+    {\small lex\_asc}
+};
+\node[stage, right=13mm of model, yshift=-12mm] (bwd_sort) {
+    \textbf{Bwd}\\[-1mm]
+    {\small lex\_desc}
+};
+
+% Phase 3: engines
+\node[engine, right=13mm of base_sort] (base_eng) {Solver Engine};
+\node[engine, right=13mm of fwd_sort] (fwd_eng) {Solver Engine};
+\node[engine, right=13mm of bwd_sort] (bwd_eng) {Solver Engine};
+
+% Phase 4
+\node[arbiter, right=16mm of fwd_eng] (arb) {
+    First-Finished\\
+    Arbiter
+};
+\node[result, right=12mm of arb] (res) {
+    Result\\
+    {\small Safe Inv / CEX}
+};
+
+% Dashed lane frame
+\node[
+    lane,
+    fit=(base_sort)(bwd_sort)(base_eng)(bwd_eng),
+    label={[font=\small]above:Phase 2 \& Phase 3: Parallel Independent Lanes}
+] (lanes) {};
+
+% Input arrows
+\draw[arrow] (model.east) -- ++(6mm,0) |- (base_sort.west);
+\draw[arrow] (model.east) -- (fwd_sort.west);
+\draw[arrow] (model.east) -- ++(6mm,0) |- (bwd_sort.west);
+
+% Lane arrows
+\draw[arrow] (base_sort.east) -- (base_eng.west);
+\draw[arrow] (fwd_sort.east) -- (fwd_eng.west);
+\draw[arrow] (bwd_sort.east) -- (bwd_eng.west);
+
+% To arbiter
+\draw[arrow] (base_eng.east) -- (arb.west |- base_eng.east);
+\draw[arrow] (fwd_eng.east) -- (arb.west);
+\draw[arrow] (bwd_eng.east) -- (arb.west |- bwd_eng.east);
+
+% Result
+\draw[arrow, line width=1.1pt] (arb.east) -- (res.west);
+
+% Termination signals for slower workers
+\draw[kill] (arb.north west) to[out=160,in=20]
+    node[above, font=\scriptsize] {SIGTERM}
+    (base_eng.north east);
+\draw[kill] (arb.south west) to[out=200,in=-20]
+    node[below, font=\scriptsize] {SIGTERM}
+    (bwd_eng.south east);
+
+% Notes and phase labels
+\node[font=\small, above=5mm of model] {Phase 1: Input};
+\node[font=\small, above=5mm of arb] {Phase 4: Race Termination};
+
+\end{tikzpicture}%
+}
+\caption{The parallelized portfolio architecture of the \textsc{P-IC3} framework.}
+\label{fig:framework}
+\end{figure*}
+
+P-IC3 addresses the order sensitivity from Section~\ref{sec:motivation} with
+three IC3 analysis workers running in parallel, each assigned to one fixed
+literal-ordering lane for inductive generalization (Figure~\ref{fig:framework}):
+
+\begin{itemize}
+\item \emph{Base}: the native literal order used by Kind2-IC3.
+\item \emph{Fwd}: ascending lexicographic order over literals.
+\item \emph{Bwd}: descending lexicographic order over literals.
+\end{itemize}
+
+The workers share the verification input but neither clauses nor proof
+obligations. The first worker that produces a conclusive result returns it; the
+arbiter then terminates the other two. Each worker executes the same sound IC3
+procedure, and sorting only changes the sequence of sound deletion checks.
+Therefore every returned invariant or counterexample is one that an individual
+IC3 run could return. The race changes which valid result arrives first, not the
+soundness argument of that result.
+
+
+\begin{algorithm}[!t]
+\caption{P-IC3 Portfolio Framework}
+\label{alg:p-ic3}
+\small
+\begin{algorithmic}[1]
+\Require Initial states $I$, transition relation $T$, safety property $P$
+\Ensure \textsc{Safe} with an invariant, or \textsc{Unsafe} with a counterexample
+
+\Procedure{P-IC3}{$I,T,P$}
+    \State $\mathcal{S} \gets \{(\textsc{Base},\textit{original}),
+        (\textsc{Fwd},\textit{lex\_asc}),
+        (\textsc{Bwd},\textit{lex\_desc})\}$
+    \State $\mathcal{W} \gets \emptyset$
+    \ForAll{$(\ell,\sigma) \in \mathcal{S}$}
+        \State $w_\ell \gets \Call{ForkIC3Worker}{I,T,P,\sigma}$
+        \State $\mathcal{W} \gets \mathcal{W} \cup \{w_\ell\}$
+    \EndFor
+    \State $(R,\ell^*) \gets \Call{WaitAnyTerminateOthers}{\mathcal{W}}$
+    \State \Return $R$
+\EndProcedure
+
+\Statex
+\Procedure{OrderedIndGen}{$s,i,\sigma,\mathcal{I},T,F_{i-1}$}
+    \State $c \gets \Call{SortLiterals}{\neg s,\sigma}$
+        \Comment{$\sigma \in \{\textit{original},\textit{lex\_asc},\textit{lex\_desc}\}$}
+    \State $g \gets c$
+    \ForAll{$l \in c$}
+        \State $h \gets g \setminus \{l\}$
+        \If{$\mathcal{I} \land \neg h$ is UNSAT \textbf{and} $F_{i-1} \land T \land \neg h'$ is UNSAT}
+            \State $g \gets h$
+        \EndIf
+    \EndFor
+    \State \Return $g$
+\EndProcedure
+
+\end{algorithmic}
+\end{algorithm}
+
+Algorithm~\ref{alg:p-ic3} summarizes the design. The main procedure creates
+exactly one worker per ordering policy (Lines 2--7) and waits for the first
+conclusive result (Line 8). This fixed three-lane design is the complete
+portfolio used in our experiments.
+
+The only change inside a worker is $\textsc{OrderedIndGen}$. Given a CTI cube
+$s$ at frame $i$, the worker permutes the literals of $\neg s$ according to its
+fixed policy $\sigma$ (Line 12), then performs the usual deletion-based
+generalization over that deterministic order.
+
+The inductive generalization engine then sequentially evaluates each literal $l \in c$ based on this deterministic permutation (Lines 14--19). For each candidate remainder $h = g \setminus \{l\}$, the worker drops $l$ only if $h$ preserves both validation constraints: it excludes no initial state ($\mathcal{I} \land \neg h$ is UNSAT) and remains relatively inductive with respect to the preceding frame ($F_{i-1} \land T \land \neg h'$ is UNSAT). Because the deletion order dictates which literals are checked—and potentially eliminated—first, it can steer the inductive minimization toward different search directions. 
+
+Worker coordination is limited to $\Call{WaitAnyTerminateOthers}{\cdot}$: once
+a worker returns a safe invariant or counterexample, the arbiter reports that
+result and stops the other two workers.
+
+
+\section{Evaluation}
+\label{sec:evaluation}
+
+This section evaluates P-IC3 against Kind2-IC3 on 1,719 Lustre programs from the Kind2 benchmark suite.\footnote{\url{https://github.com/kind2-mc/kind2-benchmarks/tree/master/FMCAD08}} Tool and data are available in an anonymous artifact repository.\footnote{\url{https://anonymous.4open.science/r/RecurIC3/}.} P-IC3 is implemented on Kind2 (v2.3.0)~\cite{2016Kind2} with default optimizations. All experiments were run on Ubuntu~20.04 with an Intel Core i7-10700F CPU and 32\,GB RAM, using a 300-second timeout. Kind2-IC3 uses one analysis worker, whereas P-IC3 may occupy three cores until one of its three workers finishes. Our primary metric is therefore wall-clock response time, which is appropriate when spare cores are available; the reported speedups must not be interpreted as reductions in aggregate CPU consumption.
+
+\noindent\textbf{Overall Performance.} Table~\ref{tab:pic3_results} and Figures~\ref{fig:compare} and~\ref{fig:scatter} evaluate the overall efficiency of P-IC3. On the 1,263 instances solved by both tools, P-IC3 reduces the cumulative verification time from 9,743.57s to 5,300.42s, achieving a 1.84$\times$ wall-clock speedup over Kind2-IC3. This improvement stems from the complementarity of the three lanes (Base, Fwd, and Bwd), which win on 333, 434, and 532 instances, respectively.
+
+Furthermore, P-IC3 solves 1,299 instances within 300s (33 more than
+Kind2-IC3). Per-instance results (Figure~\ref{fig:scatter}) show where the
+additional workers convert a different generalization trajectory into a lower
+response time. Base still finishes first on 333 instances, while Fwd and Bwd
+finish first on 434 and 532; hence no one of the three tested orders subsumes
+the others on this suite. The claim supported by these experiments is specific:
+given three available cores, racing these three orders improves wall-clock
+robustness over one native-order Kind2-IC3 run. We do not claim lower total
+computational cost.
+
+\begin{table*}[htbp]
+\centering
+\small
+\caption{Overall performance and lane complementarity of P-IC3. Left: all instances solved by P-IC3; right: instances solved by both tools.}
+\label{tab:pic3_results}
+\begin{minipage}[t]{0.34\textwidth}
+\centering
+\textbf{(a) First-finished lanes}
+\vspace{2pt}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrr}
+\toprule
+\textbf{Lane} &
+% \begin{tabular}{@{}c@{}}\textbf{Wins}\\\textbf{Inst.}\end{tabular} &
+\textbf{Wins Inst.} &
+\textbf{Time(s)}\\
+\midrule
+Base & 333 & 2185.813 \\
+Fwd  & 434 & 2675.670 \\
+Bwd  & 532 & 2747.479 \\
+\midrule
+\textbf{Total} & 1299 & 7608.962 \\
+\bottomrule
+\end{tabular}
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.62\textwidth}
+\centering
+\textbf{(b) Both Verified Comparison}
+\vspace{2pt}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Lane} &
+\textbf{Inst.} &
+\textbf{P-IC3(s)} &
+\textbf{Kind2-IC3(s)} &
+\textbf{Spd.} \\
+\midrule
+Base & 328 & 1768.034 & 2174.115 & \textbf{1.23$\times$} \\
+Fwd  & 415 & 1737.855 & 4000.928 & \textbf{2.30$\times$} \\
+Bwd  & 520 & 1794.535 & 3568.527 & \textbf{1.99$\times$} \\
+\midrule
+\textbf{Total} & 1263 & 5300.424 & 9743.570 & \textbf{1.84$\times$} \\
+\bottomrule
+\end{tabular}
+\end{minipage}
+\end{table*}
+
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\linewidth]{fig/cpu_time_compare_total_time.pdf}
+    \caption{Runtime comparison between Kind2-IC3 and P-IC3.}
+    \label{fig:compare}
+\end{figure}
+
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\linewidth]{fig/compare_base_vs_3lane_diagonal_scatter.pdf}
+    \caption{Per-instance runtime scatter plot comparing Kind2-IC3 and P-IC3.}
+    \label{fig:scatter}
+\end{figure}
+
+
+
+\section{Related Work}
+\label{sec:related_work}
+
+\noindent\textbf{Algorithm portfolios and parallel PDR.}
+Algorithm portfolios exploit complementary runtime behavior among algorithms or
+configurations by executing them concurrently or by interleaving their
+execution~\cite{gomes2001algorithm}. This idea has been influential in SAT
+solving: SATzilla performs per-instance algorithm selection~\cite{xu2008satzilla},
+whereas ManySAT runs diversified solver configurations in parallel and exchanges
+learned clauses~\cite{hamadi2009manysat}. Parallelism has also been studied
+specifically for IC3/PDR. Chaki and Karimi proposed multi-threaded IC3
+portfolios with different synchronization and lemma-sharing policies~\cite{chaki2016multithreaded},
+and P3 combines portfolios, partitioning, and lemma exchange for SMT-based
+PDR~\cite{marescottip3}. P-IC3 is intentionally simpler than these systems. It
+performs no partitioning, shares no lemmas or obligations between workers, and
+does not introduce randomized scheduling. Instead, it isolates the
+literal-deletion order as the only source of diversity and evaluates a
+communication-free, first-to-finish portfolio of three deterministic Kind2-IC3
+analysis workers.
+
+\noindent\textbf{Inductive generalization.}
+Inductive generalization strongly affects which clauses IC3 learns and how
+quickly the frame sequence converges. Prior work has improved this step by
+changing the generalization procedure itself, for example by recursively handling
+counterexamples to generalization~\cite{hassan2013better}, by guiding IC3/CAR
+toward i-good lemmas with branching and refer-skipping heuristics~\cite{xia2023searching},
+or by predicting candidate minimal lemmas to reduce literal-dropping effort~\cite{su2024predicting}.
+The i-good-lemma work is especially close to ours because it maintains variable
+scores and orders literals during generalization according to these scores.
+P-IC3 studies a different, complementary question: whether the trajectory
+diversity induced by three fixed and inexpensive deletion orders is sufficient
+to justify a small parallel portfolio. Each lane keeps the underlying IC3 proof
+rules and deletion checks unchanged, so the portfolio layer is orthogonal to
+CTG-based, score-guided, and prediction-based generalization techniques.
+
+\bibliographystyle{splncs04}
+\bibliography{ref}
+
+\end{document}

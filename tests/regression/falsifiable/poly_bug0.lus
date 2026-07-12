@@ -1,0 +1,6 @@
+
+node N<T1; T2>(z: [T1, T2]) returns (y: [T1, T2]);
+let
+  y = any { x: [T1, T2] | true };
+  check y = z;
+tel

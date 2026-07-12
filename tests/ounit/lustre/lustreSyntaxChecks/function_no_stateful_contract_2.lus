@@ -1,0 +1,11 @@
+-- Illegal node call in function contract
+
+node imported N( i: int ) returns ( out: int );
+
+function blah ( i: int ) returns ( out: int ) ;
+(*@contract
+  guarantee out = N(i) ;
+*)
+let
+  out = i ;
+tel

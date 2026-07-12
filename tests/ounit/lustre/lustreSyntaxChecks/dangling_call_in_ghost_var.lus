@@ -1,0 +1,8 @@
+
+node N(i:bool) returns (out:bool);
+(*@contract
+  var A : bool = Undefined(cancel);
+*)
+let
+  out = i;
+tel

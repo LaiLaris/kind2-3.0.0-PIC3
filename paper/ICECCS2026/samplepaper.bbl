@@ -1,0 +1,45 @@
+\begin{thebibliography}{10}
+\providecommand{\url}[1]{\texttt{#1}}
+\providecommand{\urlprefix}{URL }
+\providecommand{\doi}[1]{https://doi.org/#1}
+
+\bibitem{bradley2011sat}
+Bradley, A.R.: Sat-based model checking without unrolling. In: International Workshop on Verification, Model Checking, and Abstract Interpretation. pp. 70--87. Springer (2011)
+
+\bibitem{chaki2016multithreaded}
+Chaki, S., Karimi, D.: Model checking with multi-threaded ic3 portfolios. In: Verification, Model Checking, and Abstract Interpretation. pp. 517--535. Springer (2016)
+
+\bibitem{2016Kind2}
+Champion, A., Mebsout, A., Sticksel, C., Tinelli, C.: The kind 2 model checker. In: International Conference on Computer Aided Verification (2016)
+
+\bibitem{2012Software}
+Cimatti, A., Griggio, A.: Software model checking via ic3. Springer, Berlin, Heidelberg  (2012)
+
+\bibitem{een2011efficient}
+E{\'e}n, N., Mishchenko, A., Brayton, R.: Efficient implementation of property directed reachability. In: 2011 Formal Methods in Computer-Aided Design (FMCAD). pp. 125--134. IEEE (2011)
+
+\bibitem{gomes2001algorithm}
+Gomes, C.P., Selman, B.: Algorithm portfolios. Artificial Intelligence  \textbf{126}(1--2),  43--62 (2001). \doi{10.1016/S0004-3702(00)00081-3}
+
+\bibitem{hamadi2009manysat}
+Hamadi, Y., Jabbour, S., Sais, L.: Manysat: a parallel sat solver. Journal on Satisfiability, Boolean Modeling and Computation  \textbf{6},  245--262 (2009). \doi{10.3233/SAT190070}
+
+\bibitem{hassan2013better}
+Hassan, Z., Bradley, A.R., Somenzi, F.: Better generalization in ic3. In: 2013 Formal Methods in Computer-Aided Design (FMCAD). pp. 157--164. IEEE (2013). \doi{10.1109/FMCAD.2013.6679405}
+
+\bibitem{2015IC3}
+Lange, T., Neuhuer, M.R., Noll, T.: Ic3 software model checking on control flow automata. In: 2015 Formal Methods in Computer-Aided Design (FMCAD) (2015)
+
+\bibitem{marescottip3}
+Marescotti, M., Hyv\"arinen, A.E.J., Asadi, S., Sharygina, N.: Designing parallel pdr. In: 2017 Formal Methods in Computer Aided Design (FMCAD). pp. 156--163. IEEE (2017). \doi{10.23919/FMCAD.2017.8102239}
+
+\bibitem{su2024predicting}
+Su, Y., Yang, Q., Ci, Y.: Predicting lemmas in generalization of ic3. In: Proceedings of the 61st ACM/IEEE Design Automation Conference. pp.~1--6 (2024)
+
+\bibitem{xia2023searching}
+Xia, Y., Becchi, A., Cimatti, A., Griggio, A., Li, J., Pu, G.: Searching for i-good lemmas to accelerate safety model checking. In: International Conference on Computer Aided Verification. pp. 288--308. Springer (2023)
+
+\bibitem{xu2008satzilla}
+Xu, L., Hutter, F., Hoos, H.H., Leyton-Brown, K.: Satzilla: Portfolio-based algorithm selection for sat. Journal of Artificial Intelligence Research  \textbf{32},  565--606 (2008). \doi{10.1613/jair.2490}
+
+\end{thebibliography}

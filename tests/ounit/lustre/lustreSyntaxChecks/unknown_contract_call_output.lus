@@ -1,0 +1,13 @@
+
+contract Spec(i:bool) returns (out:bool);
+let
+   guarantee i => out;
+tel
+
+node N(i:bool) returns (out:bool);
+(*@contract
+  import Spec(i) returns (x);
+*)
+let
+  out = i;
+tel

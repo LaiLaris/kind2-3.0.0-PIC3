@@ -1,0 +1,4 @@
+node N(x: int) returns (); 
+let 
+    check forall (z: history(z)) true;  
+tel

@@ -1,0 +1,6 @@
+
+
+node M() returns (A: int^(pre 0));
+let
+  A = any@<int^(pre 0)>;
+tel

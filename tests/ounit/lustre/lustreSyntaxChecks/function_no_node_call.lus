@@ -1,0 +1,13 @@
+-- Illegal call to a node in a function.
+node delay (i: int) returns (out: int) ;
+let
+  out = 0 -> pre i ;
+tel
+
+function blah ( i: int ) returns ( out: int ) ;
+(*@contract
+  guarantee out = i ;
+*)
+let
+  out = delay(i) ;
+tel

@@ -1,0 +1,35 @@
+node test(x: int) returns (y1, y2, y3: int; p: bool);
+let 
+  y1 = any@<int>;
+  y2 = any@<int>;
+  p = (y3 = 6);
+  --%PROPERTY p;
+  
+  if (true)
+  then 
+    if (true)
+    then 
+      y3 = 6;
+    else 
+      if (false)
+      then 
+        y3 = 8;
+      else 
+        y3 = 8;
+      fi
+    fi
+  else 
+    if (false)
+    then 
+      y3 = 7;
+    else 
+      if (false)
+      then 
+        y3 = 7;
+      else 
+        y3 = 7;
+      fi
+    fi
+  fi
+  
+tel

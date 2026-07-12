@@ -1,0 +1,5 @@
+-- Illegal `pre` in function.
+function blah ( i: int ) returns ( out: int ) ;
+let
+  out = pre i ;
+tel

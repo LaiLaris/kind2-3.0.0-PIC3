@@ -1,0 +1,8 @@
+
+node N(i:bool) returns (out:bool);
+(*@contract
+  import UndefinedSpec(i) returns (out);
+*)
+let
+  out = i;
+tel

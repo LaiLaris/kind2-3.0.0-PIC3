@@ -1,0 +1,5 @@
+-- Illegal `->` in function.
+function blah ( i: int ) returns ( out: int ) ;
+let
+  out = 0 -> i ;
+tel
